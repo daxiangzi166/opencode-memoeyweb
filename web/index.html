@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memories - OpenCode</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app-container">
+  <header class="app-header">
+    <div class="header-content">
+      <div class="logo">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+          <rect width="28" height="28" rx="6" fill="#d4a574"/>
+          <path d="M7 20V8h6a4 4 0 014 4v8h-4v-6a2 2 0 00-2-2H7z" fill="#0a0a0a"/>
+          <path d="M14 12a4 4 0 014-4h3v12h-3a4 4 0 01-4-4v-4z" fill="#e5e5e5" fill-opacity="0.3"/>
+        </svg>
+        <span class="logo-text">Memories</span>
+      </div>
+      <div class="header-actions">
+        <span class="status-indicator" id="statusIndicator">
+          <span class="status-dot"></span>
+          <span class="status-label" data-i18n="connected">Connected</span>
+        </span>
+        <button class="lang-toggle" id="langToggle" title="切换语言">
+          <span class="lang-option active" data-lang="zh">中</span>
+          <span class="lang-divider">/</span>
+          <span class="lang-option" data-lang="en">EN</span>
+        </button>
+        <button class="theme-toggle" id="themeToggle" title="Toggle theme">
+          <svg class="sun-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="5"/>
+            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          </svg>
+          <svg class="moon-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="main-content">
+    <aside class="sidebar">
+      <div class="search-box">
+        <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+        <input type="text" id="searchInput" placeholder="Search memories...">
+      </div>
+
+      <div class="tabs">
+        <button class="tab active" data-scope="project">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+          Project
+        </button>
+        <button class="tab" data-scope="global">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/></svg>
+          Global
+        </button>
+      </div>
+
+      <div class="tag-section">
+        <div class="tag-header">
+          <span>Tags</span>
+          <span class="tag-count" id="tagCount">0</span>
+        </div>
+        <div class="tag-list" id="tagList">
+          <div class="tag-empty">No tags yet</div>
+        </div>
+      </div>
+
+      <div class="sidebar-actions">
+        <button class="btn btn-primary btn-full" id="newMemoryBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          New Memory
+        </button>
+        <button class="btn btn-secondary btn-full" id="exportAllBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          Export All
+        </button>
+      </div>
+    </aside>
+
+    <section class="content-area">
+      <div class="content-header">
+        <h2 class="content-title" id="contentTitle">Project Memories</h2>
+      </div>
+      <div class="memories-list" id="memoriesList">
+        <div class="loading-state">
+          <div class="spinner"></div>
+          <span>Loading memories...</span>
+        </div>
+      </div>
+      <div class="pagination">
+        <button class="btn btn-secondary btn-small" id="prevPage">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2.5L4 6l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Previous
+        </button>
+        <span class="page-info" id="pageInfo">Page 1 of 1</span>
+        <button class="btn btn-secondary btn-small" id="nextPage">
+          Next
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="app-footer">
+    <span class="watermark">基于 OpenCode 构建</span>
+  </footer>
+</div>
+
+<div class="modal-overlay" id="memoryModal">
+  <div class="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modalTitle">New Memory</span>
+      <button class="modal-close" id="modalClose">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label for="memoryContent">Content</label>
+        <textarea id="memoryContent" placeholder="Write your memory content here..." required></textarea>
+      </div>
+      <div class="form-group">
+        <label for="memoryTags">Tags</label>
+        <input id="memoryTags" placeholder="tag1, tag2, tag3">
+      </div>
+      <div class="form-group">
+        <label for="memoryScope">Scope</label>
+        <select id="memoryScope">
+          <option value="project">Project</option>
+          <option value="global">Global</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="modalCancel">Cancel</button>
+      <button class="btn btn-primary" id="modalSave">Save Memory</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/locales/zh.js"></script>
+<script src="/static/locales/en.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
