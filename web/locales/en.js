@@ -37,4 +37,7 @@ window.__i18n_en = {
   export: "Export",
   edit: "Edit",
   delete: "Delete",
+  confirmDelete: "Delete",
+  unexpectedError: "An unexpected error occurred",
+  retry: "Retry",
 };

@@ -745,6 +745,33 @@ body {
   letter-spacing: 0.05em;
 }
 
+.modal-sm {
+  max-width: 400px;
+}
+
+.delete-message {
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 8px 0;
+}
+
+#deleteModal .modal-footer {
+  justify-content: center;
+  gap: 12px;
+}
+
+#deleteModal .btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border: none;
+  padding: 8px 24px;
+}
+
+#deleteModal .btn-danger:hover {
+  background: var(--danger-hover);
+}
+
 @media (max-width: 768px) {
   .main-content {
     flex-direction: column;

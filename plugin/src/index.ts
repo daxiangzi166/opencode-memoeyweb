@@ -33,7 +33,9 @@ function rotateLogFiles() {
       const oldest = files.shift()!
       fs.unlinkSync(path.join(LOGS_DIR, oldest))
     }
-  } catch {}
+  } catch (err) {
+    logWrite("WARN", `rotateLogFiles error: ${err}`)
+  }
 }
 
 function createLogFile(): string {
@@ -47,18 +49,12 @@ function createLogFile(): string {
 async function findAvailablePort(): Promise<number> {
   for (let port = 3847; port <= 3857; port++) {
     try {
-      const res = await fetch(`http://localhost:${port}/api/health`, {
-        signal: AbortSignal.timeout(1000),
-      })
-      if (res.ok) return port
-    } catch {}
-  }
-  for (let port = 3847; port <= 3857; port++) {
-    try {
       await new Promise<void>((resolve, reject) => {
         const server = net.createServer()
-        server.once("error", reject)
-        server.once("listening", () => server.close(() => resolve()))
+        server.once("error", () => reject(new Error("in use")))
+        server.once("listening", () => {
+          server.close(() => resolve())
+        })
         server.listen(port)
       })
       return port
@@ -75,7 +71,9 @@ async function ensureServer(context: { directory: string; worktree?: string }) {
     try {
       const res = await fetch(`${serverUrl}/api/health`)
       if (res.ok) return
-    } catch {}
+    } catch {
+      logWrite("INFO", "No existing server found, starting new instance")
+    }
 
     const newPort = await findAvailablePort()
     currentPort = newPort
@@ -104,8 +102,12 @@ async function ensureServer(context: { directory: string; worktree?: string }) {
     const projectDB = path.join(projectDir, ".opencode", "memories", "project.db")
     const globalDB = path.join(homeDir, ".config", "opencode", "memories", "global.db")
     const staticDir = path.resolve(path.join(__dirname, "..", "..", "web"))
-    fs.mkdirSync(path.dirname(projectDB), { recursive: true })
-    fs.mkdirSync(path.dirname(globalDB), { recursive: true })
+    try {
+      fs.mkdirSync(path.dirname(projectDB), { recursive: true })
+      fs.mkdirSync(path.dirname(globalDB), { recursive: true })
+    } catch (err) {
+      logWrite("WARN", `Failed to create db directories: ${err}`)
+    }
 
     createLogFile()
     logWrite("INFO", `Starting memory server on :${currentPort}`)
@@ -140,7 +142,7 @@ async function ensureServer(context: { directory: string; worktree?: string }) {
         serverProcess.kill()
         serverProcess = null
       }
-      logStream?.end()
+      try { logStream?.end() } catch {}
       logStream = null
     }
     process.on("exit", cleanup)
@@ -155,15 +157,17 @@ async function ensureServer(context: { directory: string; worktree?: string }) {
           logWrite("INFO", "Server health check passed")
           return
         }
-      } catch {}
+      } catch (err) {
+        logWrite("DEBUG", `Health check attempt ${attempts + 1}: ${err}`)
+      }
       await new Promise(r => setTimeout(r, 200))
       attempts++
     }
     throw new Error("memory-server failed to start health check")
   })()
 
-  // Reset on failure so next call retries
   serverStartPromise = serverStartPromise!.catch((err: Error) => {
+    logWrite("ERROR", `Server start failed: ${err.message}`)
     serverStartPromise = null
     throw err
   })

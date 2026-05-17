@@ -23,14 +23,14 @@ A persistent memory system for OpenCode with SQLite storage and a Web UI.
 ### Prerequisites
 
 - Go 1.21+
-- Node.js 18+ (for plugin)
+- Bun 1.1+
 
 ### Install
 
 ```bash
 git clone <repo-url>
-cd opencode-memoeyweb
-make build
+cd opencode-webmem
+bun run build
 ```
 
 ### Configure
@@ -44,19 +44,32 @@ Add to your `~/.config/opencode/opencode.json`:
       "name": "memory-server",
       "type": "plugin",
       "path": "path/to/plugin/dist/index.js",
-      "command": "path/to/bin/memory-server.exe"
+      "command": "path/to/bin/memory-server"
     }
   ]
 }
 ```
 
+The executable name will be `memory-server.exe` on Windows.
+
 Run the server manually:
 
 ```bash
-bin/memory-server.exe
+bin/memory-server
 ```
 
 Open http://localhost:3847
+
+## Build Options
+
+```bash
+bun run build              # Full build (Go + Plugin)
+bun run build --ci         # CI mode (minimal output)
+bun run build --go-only    # Go backend only
+bun run build --plugin-only  # Plugin only
+bun run build --verify     # Check environment without building
+bun run build --clean      # Remove build artifacts
+```
 
 ## Architecture
 
@@ -73,7 +86,7 @@ graph TD
 ## Project Structure
 
 ```
-opencode-memoeyweb/
+opencode-webmem/
 ├── backend/           Go backend (Gin + SQLite)
 │   ├── main.go
 │   ├── handlers/      HTTP handlers
@@ -87,7 +100,8 @@ opencode-memoeyweb/
 │   └── src/index.ts
 ├── docs/              Screenshots and docs
 ├── bin/               Build output
-├── Makefile           Build script
+├── build.ts           Unified build script (Bun)
+├── package.json       Build entry
 └── opencode.json      Plugin config template
 ```
 
@@ -99,6 +113,23 @@ opencode-memoeyweb/
 | `--static` | `web` | Static files directory |
 | `--db` | `~/.config/opencode/memories/project.db` | Project DB path |
 | `--global-db` | `~/.config/opencode/memories/global.db` | Global DB path |
+| `--auth-token` | `""` | Bearer token for API authentication (empty = disabled) |
+| `--rate-limit` | `60` | Max API requests per minute per IP (0 = disabled) |
+| `--backup-dir` | `<db-dir>/backups/` | Backup directory |
+| `--backup-interval` | `168h` | Backup interval (e.g. `168h` for weekly) |
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/health` | Health check (DB ping) |
+| `POST` | `/api/memories` | Create memory |
+| `GET` | `/api/memories` | List memories |
+| `GET` | `/api/memories/:id` | Get memory |
+| `PUT` | `/api/memories/:id` | Update memory |
+| `DELETE` | `/api/memories/:id` | Delete memory |
+| `GET` | `/api/export/:id` | Export single memory |
+| `GET` | `/api/export` | Export all memories |
 
 ## License
 

@@ -37,4 +37,7 @@ window.__i18n_zh = {
   export: "导出",
   edit: "编辑",
   delete: "删除",
+  confirmDelete: "删除",
+  unexpectedError: "发生未知错误",
+  retry: "重试",
 };

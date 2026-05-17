@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
+	"memory-server/errors"
 	"memory-server/storage"
 
 	"github.com/gin-gonic/gin"
@@ -22,7 +24,40 @@ func NewMemoryHandler(store storage.Store) *MemoryHandler {
 }
 
 func (h *MemoryHandler) HealthCheck(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "time": time.Now().UTC()})
+	projectOK, globalOK := h.store.Ping()
+
+	dbStatus := map[string]string{
+		"project": "disconnected",
+		"global":  "disconnected",
+	}
+	healthy := true
+
+	if projectOK {
+		dbStatus["project"] = "connected"
+	} else {
+		healthy = false
+	}
+	if globalOK {
+		dbStatus["global"] = "connected"
+	} else {
+		healthy = false
+	}
+
+	status := "healthy"
+	if !healthy {
+		status = "degraded"
+	}
+
+	code := http.StatusOK
+	if !healthy {
+		code = http.StatusServiceUnavailable
+	}
+
+	c.JSON(code, gin.H{
+		"status":    status,
+		"databases": dbStatus,
+		"time":      time.Now().UTC(),
+	})
 }
 
 type CreateMemoryRequest struct {
@@ -35,7 +70,16 @@ type CreateMemoryRequest struct {
 func (h *MemoryHandler) CreateMemory(c *gin.Context) {
 	var req CreateMemoryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		errors.BadRequest(err.Error()).WithRequestID(errors.MustGetRequestID(c)).Respond(c)
+		return
+	}
+
+	if req.Content == "" {
+		errors.Validation("content is required").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
+		return
+	}
+	if len(req.Content) > 10000 {
+		errors.Validation("content exceeds maximum length of 10000 characters").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
 		return
 	}
 
@@ -43,20 +87,29 @@ func (h *MemoryHandler) CreateMemory(c *gin.Context) {
 		req.Scope = "project"
 	}
 	if req.Scope != "project" && req.Scope != "global" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "scope must be 'project' or 'global'"})
+		errors.Validation("scope must be 'project' or 'global'").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
 		return
 	}
+
+	for _, tag := range req.Tags {
+		if len(tag) > 100 {
+			errors.Validation("tag exceeds maximum length of 100 characters").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
+			return
+		}
+	}
+
+	tagsJSON, _ := json.Marshal(req.Tags)
 
 	m := &storage.Memory{
 		ID:          uuid.New().String(),
 		Content:     req.Content,
-		Tags:        strings.Join(req.Tags, ","),
+		Tags:        string(tagsJSON),
 		Scope:       req.Scope,
 		ProjectPath: req.ProjectPath,
 	}
 
 	if err := h.store.Create(m); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		errors.Respond(c, err)
 		return
 	}
 
@@ -67,7 +120,7 @@ func (h *MemoryHandler) GetMemory(c *gin.Context) {
 	id := c.Param("id")
 	m, err := h.store.Get(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "memory not found"})
+		errors.NotFound("memory not found").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
 		return
 	}
 	c.JSON(http.StatusOK, m)
@@ -84,7 +137,7 @@ type ListMemoriesRequest struct {
 func (h *MemoryHandler) ListMemories(c *gin.Context) {
 	var req ListMemoriesRequest
 	if err := c.ShouldBindQuery(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		errors.BadRequest(err.Error()).WithRequestID(errors.MustGetRequestID(c)).Respond(c)
 		return
 	}
 
@@ -94,10 +147,16 @@ func (h *MemoryHandler) ListMemories(c *gin.Context) {
 	if req.Offset < 0 {
 		req.Offset = 0
 	}
+	for _, tag := range req.Tags {
+		if len(tag) > 100 {
+			errors.Validation("tag filter exceeds maximum length").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
+			return
+		}
+	}
 
 	memories, total, err := h.store.List(req.Scope, req.Search, req.Tags, req.Limit, req.Offset)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		errors.Respond(c, err)
 		return
 	}
 
@@ -118,13 +177,18 @@ func (h *MemoryHandler) UpdateMemory(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateMemoryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		errors.BadRequest(err.Error()).WithRequestID(errors.MustGetRequestID(c)).Respond(c)
+		return
+	}
+
+	if req.Content != "" && len(req.Content) > 10000 {
+		errors.Validation("content exceeds maximum length of 10000 characters").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
 		return
 	}
 
 	m, err := h.store.Get(id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "memory not found"})
+		errors.NotFound("memory not found").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
 		return
 	}
 
@@ -132,11 +196,12 @@ func (h *MemoryHandler) UpdateMemory(c *gin.Context) {
 		m.Content = req.Content
 	}
 	if req.Tags != nil {
-		m.Tags = strings.Join(req.Tags, ",")
+		tagsJSON, _ := json.Marshal(req.Tags)
+		m.Tags = string(tagsJSON)
 	}
 	if req.Scope != "" {
 		if req.Scope != "project" && req.Scope != "global" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "scope must be 'project' or 'global'"})
+			errors.Validation("scope must be 'project' or 'global'").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
 			return
 		}
 		m.Scope = req.Scope
@@ -146,7 +211,7 @@ func (h *MemoryHandler) UpdateMemory(c *gin.Context) {
 	}
 
 	if err := h.store.Update(m); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		errors.Respond(c, err)
 		return
 	}
 
@@ -156,21 +221,20 @@ func (h *MemoryHandler) UpdateMemory(c *gin.Context) {
 func (h *MemoryHandler) DeleteMemory(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.store.Delete(id); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		if err == sql.ErrNoRows {
+			errors.NotFound("memory not found").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
+			return
+		}
+		errors.Respond(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
 }
 
-func (h *MemoryHandler) ExportMemory(c *gin.Context) {
-	id := c.Param("id")
-	m, err := h.store.Get(id)
-	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "memory not found"})
-		return
-	}
-
-	content := fmt.Sprintf(`---
+func formatMemoryMarkdown(m *storage.Memory) string {
+	tags := storage.ParseTags(m.Tags)
+	tagStr := strings.Join(tags, ", ")
+	return fmt.Sprintf(`---
 id: %s
 created: %s
 updated: %s
@@ -180,7 +244,18 @@ tags: [%s]
 
 %s
 `, m.ID, m.CreatedAt.Format(time.RFC3339), m.UpdatedAt.Format(time.RFC3339),
-		m.Scope, m.Tags, m.Content)
+		m.Scope, tagStr, m.Content)
+}
+
+func (h *MemoryHandler) ExportMemory(c *gin.Context) {
+	id := c.Param("id")
+	m, err := h.store.Get(id)
+	if err != nil {
+		errors.NotFound("memory not found").WithRequestID(errors.MustGetRequestID(c)).Respond(c)
+		return
+	}
+
+	content := formatMemoryMarkdown(m)
 
 	c.Header("Content-Type", "text/markdown; charset=utf-8")
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="memory-%s.md"`, m.ID[:8]))
@@ -194,7 +269,7 @@ func (h *MemoryHandler) ExportAll(c *gin.Context) {
 	if scope == "all" || scope == "project" {
 		projectMems, err := h.store.GetAll("project")
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			errors.Respond(c, err)
 			return
 		}
 		memories = append(memories, projectMems...)
@@ -202,7 +277,7 @@ func (h *MemoryHandler) ExportAll(c *gin.Context) {
 	if scope == "all" || scope == "global" {
 		globalMems, err := h.store.GetAll("global")
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			errors.Respond(c, err)
 			return
 		}
 		memories = append(memories, globalMems...)
@@ -210,32 +285,11 @@ func (h *MemoryHandler) ExportAll(c *gin.Context) {
 
 	var sb strings.Builder
 	for _, m := range memories {
-		sb.WriteString(fmt.Sprintf(`---
-id: %s
-created: %s
-updated: %s
-scope: %s
-tags: [%s]
----
-
-%s
-
-`, m.ID, m.CreatedAt.Format(time.RFC3339), m.UpdatedAt.Format(time.RFC3339),
-			m.Scope, m.Tags, m.Content))
+		sb.WriteString(formatMemoryMarkdown(&m))
+		sb.WriteString("\n")
 	}
 
 	c.Header("Content-Type", "text/markdown; charset=utf-8")
 	c.Header("Content-Disposition", `attachment; filename="memories-export.md"`)
 	c.String(http.StatusOK, sb.String())
-}
-
-func parseInt(s string, defaultVal int) int {
-	if s == "" {
-		return defaultVal
-	}
-	v, err := strconv.Atoi(s)
-	if err != nil {
-		return defaultVal
-	}
-	return v
 }

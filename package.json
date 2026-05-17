@@ -1,0 +1,17 @@
+{
+  "name": "opencode-webmem",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run build.ts",
+    "build:go": "bun run build.ts --go-only",
+    "build:plugin": "bun run build.ts --plugin-only",
+    "build:verify": "bun run build.ts --verify",
+    "build:ci": "bun run build.ts --ci",
+    "clean": "bun run build.ts --clean"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
+}

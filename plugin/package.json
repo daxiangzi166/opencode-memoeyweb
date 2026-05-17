@@ -3,11 +3,15 @@
   "version": "1.0.0",
   "type": "module",
   "main": "dist/index.js",
+  "scripts": {
+    "build": "bun build src/index.ts --outdir dist --target node --format esm",
+    "typecheck": "tsc --noEmit",
+    "dev": "bun build src/index.ts --outdir dist --target node --format esm --watch"
+  },
   "dependencies": {
     "@opencode-ai/plugin": "^1.15.0"
   },
   "devDependencies": {
-    "@types/node": "^25.8.0",
-    "typescript": "^5.5.0"
+    "@types/node": "^25.8.0"
   }
 }

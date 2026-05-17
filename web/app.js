@@ -10,6 +10,9 @@ const PAGE_SIZE = 20;
 let currentLang = localStorage.getItem('mem-lang') || 'zh';
 let currentTheme = localStorage.getItem('mem-theme') || 'dark';
 let editingId = null;
+let deleteTargetId = null;
+let tagsCacheStale = true;
+let isSaving = false;
 
 const $ = (s, p) => (p || document).querySelector(s);
 const $$ = (s, p) => [...(p || document).querySelectorAll(s)];
@@ -69,19 +72,45 @@ function showToast(msg, type = 'success') {
   setTimeout(() => toastEl.remove(), 3000);
 }
 
+window.addEventListener('error', (e) => {
+  showToast(t('unexpectedError'), 'error');
+});
+
+window.addEventListener('unhandledrejection', (e) => {
+  showToast(t('unexpectedError'), 'error');
+});
+
 function buildTags(s) {
   if (!s) return [];
+  try {
+    const parsed = JSON.parse(s);
+    if (Array.isArray(parsed)) return parsed.map(t => String(t).trim()).filter(Boolean);
+  } catch {}
   return s.split(',').map(tag => tag.trim()).filter(Boolean);
 }
 
-function updateTags(memories) {
-  const counts = {};
-  for (const m of memories) {
-    for (const tag of buildTags(m.tags)) {
-      counts[tag] = (counts[tag] || 0) + 1;
+async function updateTags(memories) {
+  if (!tagsCacheStale && Object.keys(allTags).length > 0) return;
+  const params = new URLSearchParams();
+  params.set('scope', currentScope);
+  params.set('limit', '1000');
+  params.set('offset', '0');
+  try {
+    const res = await fetch(`${API}/memories?${params}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const all = data.data || [];
+    const counts = {};
+    for (const m of all) {
+      for (const tag of buildTags(m.tags)) {
+        counts[tag] = (counts[tag] || 0) + 1;
+      }
     }
+    allTags = counts;
+    tagsCacheStale = false;
+  } catch (e) {
+    return;
   }
-  allTags = counts;
   renderTags();
 }
 
@@ -112,6 +141,8 @@ function renderTags() {
   });
 }
 
+let searchTimeout = null;
+
 async function loadMemories() {
   const list = $('#memoriesList');
   list.innerHTML = `<div class="loading-state"><div class="spinner"></div><span>${t('loading')}</span></div>`;
@@ -125,6 +156,7 @@ async function loadMemories() {
 
   try {
     const res = await fetch(`${API}/memories?${params}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     const memories = data.data || [];
     currentTotal = data.total || 0;
@@ -133,7 +165,7 @@ async function loadMemories() {
     renderMemories(memories);
     renderPagination(currentTotal);
   } catch (e) {
-    list.innerHTML = `<div class="empty-state">${t('failedLoad')}</div>`;
+    list.innerHTML = `<div class="empty-state">${t('failedLoad')}<br><button class="btn btn-small btn-secondary" onclick="loadMemories()" style="margin-top:12px">${t('retry')}</button></div>`;
   }
 }
 
@@ -177,7 +209,7 @@ function renderMemories(memories) {
   }));
   $$('.delete-btn').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
-    deleteMemory(b.dataset.id);
+    showDeleteModal(b.dataset.id);
   }));
 }
 
@@ -186,15 +218,11 @@ function renderPagination(total) {
   const prev = $('#prevPage');
   const next = $('#nextPage');
   const info = $('#pageInfo');
-  if (currentLang === 'zh') {
-    info.textContent = `${t('page')}${currentPage} ${t('of')} ${totalPages}`;
-  } else {
-    info.textContent = `${t('page')} ${currentPage} ${t('of')} ${totalPages}`;
-  }
+  info.textContent = `${t('page')} ${currentPage} ${t('of')} ${totalPages}`;
   prev.disabled = currentPage <= 1;
   next.disabled = currentPage >= totalPages;
-  prev.textContent = '';
-  next.textContent = '';
+  prev.innerHTML = '';
+  next.innerHTML = '';
   const prevSvg = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M7.5 2.5L4 6l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const nextSvg = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   prev.innerHTML = prevSvg + ' ' + t('previous');
@@ -204,6 +232,7 @@ function renderPagination(total) {
 async function exportMemory(id) {
   try {
     const res = await fetch(`${API}/export/${id}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -220,6 +249,7 @@ async function exportMemory(id) {
 async function exportAll() {
   try {
     const res = await fetch(`${API}/export?scope=${currentScope}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -233,22 +263,39 @@ async function exportAll() {
   }
 }
 
-async function deleteMemory(id) {
-  if (!confirm(t('deleteConfirm'))) return;
+function showDeleteModal(id) {
+  deleteTargetId = id;
+  $('#deleteModal').classList.add('open');
+}
+
+async function confirmDelete() {
+  if (!deleteTargetId) return;
   try {
-    await fetch(`${API}/memories/${id}`, { method: 'DELETE' });
+    const res = await fetch(`${API}/memories/${deleteTargetId}`, { method: 'DELETE' });
+    if (!res.ok) {
+      showToast(t('failedDelete'), 'error');
+      return;
+    }
     showToast(t('memoryDeleted'));
+    deleteTargetId = null;
+    tagsCacheStale = true;
+    $('#deleteModal').classList.remove('open');
     loadMemories();
   } catch (e) {
     showToast(t('failedDelete'), 'error');
   }
 }
 
+function cancelDelete() {
+  deleteTargetId = null;
+  $('#deleteModal').classList.remove('open');
+}
+
 function openModal(memory) {
   editingId = memory ? memory.id : null;
   $('#modalTitle').textContent = editingId ? t('editMemory') : t('newMemory');
   $('#memoryContent').value = memory ? memory.content : '';
-  $('#memoryTags').value = memory ? memory.tags : '';
+  $('#memoryTags').value = memory ? buildTags(memory.tags).join(', ') : '';
   $('#memoryScope').value = memory ? memory.scope : currentScope;
   $('#memoryModal').classList.add('open');
 }
@@ -261,6 +308,7 @@ function closeModal() {
 async function editMemory(id) {
   try {
     const res = await fetch(`${API}/memories/${id}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const m = await res.json();
     openModal(m);
   } catch (e) {
@@ -269,6 +317,7 @@ async function editMemory(id) {
 }
 
 async function saveMemory() {
+  if (isSaving) return;
   const content = $('#memoryContent').value.trim();
   const tagsStr = $('#memoryTags').value.trim();
   const scope = $('#memoryScope').value;
@@ -277,26 +326,40 @@ async function saveMemory() {
     return;
   }
   const tags = tagsStr ? tagsStr.split(/[,，]/).map(tag => tag.trim()).filter(Boolean) : [];
+  isSaving = true;
   try {
     if (editingId) {
-      await fetch(`${API}/memories/${editingId}`, {
+      const res = await fetch(`${API}/memories/${editingId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content, tags, scope }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || t('failedSave'), 'error');
+        return;
+      }
       showToast(t('memoryUpdated'));
     } else {
-      await fetch(`${API}/memories`, {
+      const res = await fetch(`${API}/memories`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content, tags, scope }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || t('failedSave'), 'error');
+        return;
+      }
       showToast(t('memorySaved'));
     }
+    tagsCacheStale = true;
     closeModal();
     loadMemories();
   } catch (e) {
     showToast(t('failedSave'), 'error');
+  } finally {
+    isSaving = false;
   }
 }
 
@@ -330,13 +393,19 @@ function updateUIText() {
   $$('#memoryScope option')[1].textContent = t('global');
   $('#modalCancel').textContent = t('cancel');
   $('#modalSave').textContent = t('saveMemory');
+  $('#deleteModalCancel').textContent = t('cancel');
+  $('#deleteModalConfirm').textContent = t('confirmDelete');
+  $('#deleteModalMessage').textContent = t('deleteConfirm');
   renderPagination(currentTotal);
 }
 
 $('#searchInput').addEventListener('input', () => {
-  currentSearch = $('#searchInput').value.trim();
-  currentPage = 1;
-  loadMemories();
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(() => {
+    currentSearch = $('#searchInput').value.trim();
+    currentPage = 1;
+    loadMemories();
+  }, 300);
 });
 
 $$('.tab').forEach(tab => {
@@ -366,6 +435,13 @@ $('#prevPage').addEventListener('click', () => {
 });
 $('#nextPage').addEventListener('click', () => {
   currentPage++; loadMemories();
+});
+
+$('#deleteModalCancel').addEventListener('click', cancelDelete);
+$('#deleteModalConfirm').addEventListener('click', confirmDelete);
+
+$('#deleteModal').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) cancelDelete();
 });
 
 applyTheme(currentTheme);

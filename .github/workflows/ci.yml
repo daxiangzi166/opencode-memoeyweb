@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.21" }
+      - name: Go vet
+        run: cd backend && go vet ./...
+
+  build:
+    needs: lint
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            ext: ""
+          - os: macos-latest
+            goos: darwin
+            goarch: amd64
+            ext: ""
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            ext: ".exe"
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.21" }
+      - name: Install gcc (macOS)
+        if: runner.os == 'macOS'
+        run: brew install gcc
+      - name: Build
+        run: bun run build
+      - name: Integration tests
+        run: bun run test/run-ci.ts
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-server-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            bin/memory-server${{ matrix.ext }}
+            plugin/dist/index.js
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            memory-server-linux-amd64/*
+            memory-server-darwin-amd64/*
+            memory-server-windows-amd64/*

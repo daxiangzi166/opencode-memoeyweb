@@ -3,9 +3,11 @@ plugin/dist/
 *.exe
 node_modules/
 bun.lock
+bun.lockb
 *.db
 *.db-wal
 *.db-shm
+*.db.bak
 *.log
 .DS_Store
 Thumbs.db
