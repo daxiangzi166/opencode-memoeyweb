@@ -51,6 +51,21 @@ curl http://localhost:3847/health
 # {"status":"healthy","databases":{"project":"connected","global":"connected"},...}
 ```
 
+## 更新已有安装
+
+你的记忆数据存储在 `~/.config/opencode/memories/`，与插件二进制**完全独立**。
+更新插件不会丢失任何记忆。
+
+```bash
+cd /path/to/opencode-webmem
+git pull origin main
+bun run build
+```
+
+重启 OpenCode 即可加载新版本。
+
+> 如果你修改了 `opencode.json` 中的路径，确保路径指向正确的 `bin/` 和 `plugin/dist/` 目录。
+
 ## 可选配置
 
 | 参数 | 默认值 | 说明 |
